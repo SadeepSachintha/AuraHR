@@ -76,16 +76,21 @@ CREATE INDEX IF NOT EXISTS idx_rosters_date ON public.rosters(date);
 
 ## ⚙️ Environment Config Setup
 
-### Web Portals
-The production admin console uses the following keys configured on **Netlify** or locally inside [production-portal/.env](file:///d:/xampp/htdocs/HR%20App/production-portal/.env):
+### Frontend Web Portal (Public Browser Variables Only)
+The production admin console uses **only** public, Vite-prefixed keys configured on **Netlify** or locally inside `production-portal/.env.local` (never commit `.env*` files):
+```env
+VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+VITE_SUPABASE_ANON_KEY=your-public-supabase-anon-key
+```
+*Security Note: Never prefix `SUPABASE_SERVICE_KEY` with `VITE_` and never place `SUPABASE_SERVICE_KEY` in `production-portal/.env*`—Vite strictly bundles only `VITE_`-prefixed variables into client assets.*
+
+### Backend Server / Serverless Proxies (Server-Only Secrets)
+Place privileged server-side keys in Netlify Site Environment Variables or the root `.env` file used exclusively by `/netlify/functions/api.js` and `/api/index.php` (never exposed to browser code):
 ```env
 SUPABASE_URL=https://your-project-ref.supabase.co
-SUPABASE_SERVICE_KEY=your-private-service-key-token...
+SUPABASE_SERVICE_KEY=your-private-service-role-key
+ALLOWED_ORIGINS=https://your-portal-domain.netlify.app
 ```
-*Note: Vite config is customized with `envPrefix: ['VITE_', 'SUPABASE_']` so Netlify's standard variables are resolved natively.*
-
-### PHP API Server
-Place these keys in your server's root `.env` file to grant `/api/index.php` database query authorization.
 
 ---
 
@@ -129,12 +134,12 @@ To prepare the native app for release:
 
 ---
 
-## 🧪 Testing & Sandbox Credentials
+## 🧪 Testing & Sandbox Access
 
-Use these credentials to manually test components:
-- **Admin Dashboard login (Supabase fallback):**
-  * Email: `admin@aurahr.io`
-  * Password: `admin123`
+Use the following setup to test components safely:
+- **Admin Dashboard login (Supabase Auth):**
+  * Create a test user in Supabase Auth and assign its `company_id` and `role` (`super_admin`, `hr_specialist`, or `department_manager`) in `public.tenant_memberships` (or JWT `app_metadata`).
+  * For offline local development only, set `VITE_ENABLE_SANDBOX_LOGIN=true` in `production-portal/.env.local` and run `npm run dev` to reveal the local sandbox launcher (disabled in production builds).
 - **Employee Mock Geofence Coordinates:**
   * Latitude: `6.9271` (Colombo HQ)
   * Longitude: `79.8612`

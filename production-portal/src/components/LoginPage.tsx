@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
-import { supabase } from '../services/supabase';
+import { supabase, isSupabaseConfigured } from '../services/supabase';
 import { Wind, KeyRound, Mail, AlertCircle, Sparkles } from 'lucide-react';
+import type { User } from '@supabase/supabase-js';
 
 interface LoginPageProps {
-  onLoginSuccess: (userEmail: string) => void;
+  onLoginSuccess: (userEmail: string, user?: User) => void;
 }
+
+const isDevSandboxEnabled =
+  import.meta.env.DEV && import.meta.env.VITE_ENABLE_SANDBOX_LOGIN === 'true';
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [email, setEmail] = useState('');
@@ -16,34 +20,40 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+
+    if (!isSupabaseConfigured) {
+      setErrorMsg('Authentication service is not configured. Please contact your administrator.');
+      return;
+    }
+
     setIsLoading(true);
 
     try {
-      // 1. Attempt Supabase Auth login
       const { data, error } = await supabase.auth.signInWithPassword({
-        email,
+        email: email.trim(),
         password,
       });
 
       if (error) {
-        // 2. Fallback to Local Sandbox Credentials for demo/development if Supabase fails
-        if (email.trim() === 'admin@aurahr.io' && password === 'admin123') {
-          setSandboxUsed(true);
-          setTimeout(() => {
-            onLoginSuccess('admin@aurahr.io (Local Sandbox)');
-          }, 1000);
-          return;
-        }
         throw new Error(error.message);
       }
 
       if (data?.user) {
-        onLoginSuccess(data.user.email || 'admin@aurahr.io');
+        onLoginSuccess(data.user.email || email.trim(), data.user);
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to authenticate. Check credentials.');
       setIsLoading(false);
     }
+  };
+
+  const handleDevSandboxLogin = () => {
+    if (!isDevSandboxEnabled) return;
+    setErrorMsg(null);
+    setSandboxUsed(true);
+    setTimeout(() => {
+      onLoginSuccess('sandbox@aurahr.local');
+    }, 300);
   };
 
   return (
@@ -77,7 +87,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         {sandboxUsed && (
           <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 p-3.5 rounded-xl text-xs flex items-center gap-3.5 mb-6">
             <Sparkles size={16} className="shrink-0" />
-            <span>Valid Sandbox Key! Activating local offline database.</span>
+            <span>Development Sandbox Mode activated.</span>
           </div>
         )}
 
@@ -92,6 +102,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               <input
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="admin@aurahr.io"
@@ -110,6 +121,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               <input
                 type="password"
                 required
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
@@ -132,11 +144,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           </button>
         </form>
 
-        {/* Sandbox details hint */}
-        <div className="mt-8 pt-6 border-t border-white/5 text-[11px] text-center text-gray-500">
-          <span>Sandbox fallback details: </span>
-          <code className="text-cyan-400/80 font-mono">admin@aurahr.io</code> / <code className="text-cyan-400/80 font-mono">admin123</code>
-        </div>
+        {isDevSandboxEnabled && (
+          <div className="mt-6 pt-5 border-t border-white/5 text-center">
+            <button
+              type="button"
+              onClick={handleDevSandboxLogin}
+              className="text-xs text-cyan-400 hover:text-cyan-300 font-semibold underline"
+            >
+              Launch Local Development Sandbox
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

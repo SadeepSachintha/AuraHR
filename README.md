@@ -10,22 +10,29 @@ The suite also includes **Progressive Web App (PWA)** capabilities for offline c
 ## ⚡ Architecture & Security Features
 
 * **Dual-Mode Backend Routing**: 
-  * **Production (Netlify)**: Routes `/api/*` requests to serverless Node.js handlers (`netlify/functions/api.js`).
-  * **Local Development (XAMPP)**: Automatically routes requests to a local PHP proxy (`api/index.php`) via `.htaccess` URL rewrites, eliminating the need to install Node.js/npm or Netlify CLI locally.
-* **100% Secret Database Keys**: Supabase URL and keys are stored securely in a local `.env` file (ignored by Git) or within Netlify Site environment variables. They are never exposed to the client browser.
-* **Multi-Tenant Isolation**: Multiple companies share the same database. By changing the **Tenant Selector** in the header, the frontend includes a custom `X-Company-ID` request header, and the backend automatically filters queries.
-* **Standalone Production Portal (`/production-portal`)**: 
-  * A separate Vite + React + TS portal decoupled from the Web Simulator frame.
-  * Secured by a **Supabase Auth Sign-In Gateway** (supporting sandbox fallback `admin@aurahr.io` / `admin123`).
-  * Integrates a **Leaflet.js Live Attendance map** dynamically plotting Geofenced vs Remote employee check-in pins.
-  * **Role-Based Access Control (RBAC) Console**: Custom filters scoped by Super Admin, Department Manager (Engineering only, salary masking), and HR Specialist roles.
-  * **Audit Trail & Compliance Log**: Real-time SOC 2-ready administrative log events tracking log-ins, profile adjustments, leave decisions, and database reseeds.
-  * **Compliance Export Center**: Tabular CSV and print-ready PDF reporting modules for attendance timesheets, employee register directories, and leave logs.
+  * **Production (Netlify)**: Routes `/api/*` requests to serverless Node.js handlers (`netlify/functions/api.js`) with strict `ALLOWED_ORIGINS` CORS enforcement.
+  * **Local Development (XAMPP)**: Automatically routes requests to a local PHP proxy (`api/index.php`) via `.htaccess` URL rewrites with TLS peer verification (`CURLOPT_SSL_VERIFYPEER = true`) and PostgREST filter validation.
+* **Strict Client/Server Key Separation**:
+  * **Frontend (`production-portal/`)** exposes only public Vite-prefixed variables (`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`), with a runtime guard rejecting `service_role` or `sb_secret_` keys.
+  * **Backend Proxies (`netlify/functions/api.js`, `api/index.php`)** hold `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` exclusively on the server (via `.env` ignored by Git or Netlify Environment Variables). Never prefix `SUPABASE_SERVICE_KEY` with `VITE_`.
+* **JWT Authentication & Verified Multi-Tenant Isolation**:
+  * All API proxy routes require a valid Supabase `Authorization: Bearer <token>` JWT.
+  * Tenant (`company_id`) and role (`super_admin`, `hr_specialist`, `department_manager`, `employee`) are resolved server-side from `public.tenant_memberships` and JWT `app_metadata` rather than trusting a spoofed `X-Company-ID` header.
+* **Supabase Row-Level Security (RLS) & Private Storage**:
+  * RLS is enabled across every `public.*` table (`migration.sql`, `mobile_migration.sql`, and `supabase_rls_hardening.sql`), all `anon` privileges are revoked, and private MIME/size-restricted Storage buckets (`receipts`, `avatars`) enforce `<company_id>/<auth.uid()>/...` ownership policies.
+* **Edge Security Headers & Content Security Policy (CSP)**:
+  * Both `public/_headers`, `production-portal/public/_headers`, `production-portal/netlify.toml`, and HTML `<meta>` tags enforce `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and a CSP scoped to `'self'` and `https://*.supabase.co` / `wss://*.supabase.co`.
+* **Standalone Production Portal (`production-portal/`)**: 
+  * Vite + React + TS desktop admin portal secured by **Supabase Auth** (`LoginPage.tsx`), with local sandbox mode disabled in production and strictly gated behind `VITE_ENABLE_SANDBOX_LOGIN=true` during local Vite development.
+  * Integrates a **Leaflet.js Live Attendance map** dynamically plotting Geofenced vs Remote employee check-in pins using XSS-safe DOM popups.
+  * **Role-Based Access Control (RBAC) Console**: Filters scoped by `Super Admin`, `Department Manager` (Engineering only, salary masking), and `HR Specialist` roles.
+  * **Audit Trail & Compliance Log**: Immutable append-only administrative log events tracking logins, profile adjustments, leave decisions, and database events with server-captured operator and IP metadata.
+  * **Compliance Export Center**: Formula-injection-safe CSV and XSS-escaped printable PDF reporting modules for attendance timesheets, employee register directories, and leave logs.
   * **Corporate Shift Planner & Roster Scheduler**: Weekly calendar layouts assigning rosters and calculating check-in punctuality compliance.
   * **Dynamic Org Chart Visualizer**: Multi-level organizational hierarchy tree diagram mapping reporting relations.
 * **Progressive Web App (PWA)**:
-  * Includes a [Web App Manifest](file:///d:/xampp/htdocs/HR App/manifest.json) supporting standard and maskable icons (`192x192` and `512x512` pixels), standalone viewport, and dark themes.
-  * Uses a dedicated [Service Worker](file:///d:/xampp/htdocs/HR App/sw.js) implementing an **Offline Cache-First Strategy** for static assets.
+  * Includes a [Web App Manifest](public/manifest.json) supporting standard and maskable icons (`192x192` and `512x512` pixels), standalone viewport, and dark themes.
+  * Uses a dedicated [Service Worker](sw.js) implementing an **Offline Cache-First Strategy** for static assets.
 * **Mobile Client Offline Sync**:
   * Employs `FlutterSecureStorage` to cache geofenced clock-in logs when the employee has no internet access.
   * Automatically synchronizes local items to the cloud database when connection returns and the screen refreshes.
@@ -46,7 +53,7 @@ The suite also includes **Progressive Web App (PWA)** capabilities for offline c
 
 ## 📱 Mobile App Screens & Features
 
-Located in the [/mobile](file:///d:/xampp/htdocs/HR App/mobile) subdirectory, the Flutter mobile simulator contains the following features:
+Located in the [mobile](mobile) subdirectory, the Flutter mobile simulator contains the following features:
 
 1. **Biometric Bypass Splash Screen**: Simulated fingerprint biometric gateway to unlock employee workspace instantly without manual login friction.
 2. **Interactive Employee Dashboard**: Displays active shift status (clocked in/out), recent activities, and quick actions to access services.
@@ -68,10 +75,12 @@ Located in the [/mobile](file:///d:/xampp/htdocs/HR App/mobile) subdirectory, th
 
 ## 🚀 Setup & Deployment
 
-### 1. Database Schema & Migration (Supabase)
+### 1. Database Schema, Migration & RLS Hardening (Supabase)
 1. Create a free project at [supabase.com](https://supabase.com).
 2. Open your project's **SQL Editor** tab.
-3. If setting up tables for the first time, execute the SQL script below. If you already have existing tables, execute the [migration.sql](file:///d:/xampp/htdocs/HR%20App/migration.sql) script to upgrade your schema.
+3. If setting up tables for the first time, execute the base SQL script below, then run [migration.sql](migration.sql) and [mobile_migration.sql](mobile_migration.sql).
+4. **Required Security Step:** Execute [supabase_rls_hardening.sql](supabase_rls_hardening.sql) to enable Row-Level Security on every `public.*` table, revoke `anon` privileges, create `public.tenant_memberships` and least-privilege policies, and lock down the `receipts` and `avatars` Storage buckets.
+5. Map authorized Supabase Auth users in `public.tenant_memberships` (or JWT `app_metadata`) with `company_id`, `role`, and `emp_id`.
 
 ```sql
 -- 1. Create Tables
@@ -192,41 +201,53 @@ CREATE INDEX IF NOT EXISTS idx_rosters_date ON public.rosters(date);
 
 ---
 
-### 2. Local Setup (XAMPP Apache + PHP)
-1. Move the `HR App` project folder to your `xampp/htdocs/` directory.
-2. In the project root, create a file named `.env` and fill it with your Supabase credentials:
+### 2. Local Setup (XAMPP Apache + PHP + Production Portal)
+1. Move the `AuraHR` project folder to your `xampp/htdocs/` directory (or run from your local workspace).
+2. In the **project root**, create a server-only `.env` file (never committed to Git) for `/api/index.php`:
    ```env
    SUPABASE_URL=https://your-project-ref.supabase.co
-   SUPABASE_SERVICE_KEY=your-supabase-access-key
+   SUPABASE_SERVICE_KEY=your-private-service-role-key
+   ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+   ALLOW_DEMO_RESET=false
    ```
-3. Open the XAMPP Control Panel and start **Apache** (serving local API endpoints at `/api/index.php`).
-4. Install packages and run the React frontend in dev mode:
+3. In **`production-portal/.env.local`**, configure **only** public browser variables (never place `SUPABASE_SERVICE_KEY` here or prefix it with `VITE_`):
+   ```env
+   VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+   VITE_SUPABASE_ANON_KEY=your-public-supabase-anon-key
+   # Optional: enable dev-only sandbox button during local Vite dev
+   # VITE_ENABLE_SANDBOX_LOGIN=true
+   ```
+4. Open the XAMPP Control Panel and start **Apache** (serving local API endpoints at `/api/index.php`).
+5. Install packages and run the production portal in dev mode:
    ```bash
-   npm install
+   cd production-portal
+   npm ci
    npm run dev
    ```
-   Open your browser and navigate to:
-   ```
-   http://localhost:5173/
-   ```
-   Vite's dev proxy automatically redirects `/api/*` requests to your local Apache proxy server.
-5. To test the production-ready build locally:
+   Open your browser at `http://localhost:5173/`. Vite's dev proxy forwards `/api/*` requests to your local Apache proxy server.
+6. To build the production-ready bundle locally:
    ```bash
    npm run build
    ```
-   Open your browser and navigate to `http://localhost/HR App/dist/`.
+   (Root demo/simulator app can also be built from the repository root with `npm ci && npm run build`.)
 
 ---
 
 ### 3. Production Deployment (Netlify)
+`production-portal/` is the production deployment target (`base = "production-portal"`, `publish = "dist"`).
+
 1. Push your local Git repository to GitHub.
 2. Log in to [Netlify](https://app.netlify.com/) and create a new site linked to your GitHub repository.
-3. In your Netlify Site dashboard, go to **Site Settings > Environment Variables** (or **Site configuration > Environment variables**) and add:
-   * **`SUPABASE_URL`**: Your Supabase API URL.
-   * **`SUPABASE_SERVICE_KEY`**: Your Supabase private access key (or `service_role` key).
-4. Netlify will automatically build the application using the configuration in [netlify.toml](file:///d:/xampp/htdocs/HR%20App/netlify.toml):
-   * Build command: `npm run build`
-   * Publish directory: `dist`
+3. In your Netlify Site dashboard, go to **Site configuration > Environment variables** and configure:
+   * **Frontend (Public Build Vars):**
+     * **`VITE_SUPABASE_URL`**: Your Supabase API URL.
+     * **`VITE_SUPABASE_ANON_KEY`**: Your Supabase public `anon` key.
+   * **Backend (Serverless Functions Only — never `VITE_`-prefixed):**
+     * **`SUPABASE_URL`**: Your Supabase API URL.
+     * **`SUPABASE_SERVICE_KEY`**: Your Supabase private `service_role` key.
+     * **`ALLOWED_ORIGINS`**: Comma-separated production origin(s), e.g., `https://your-portal.netlify.app`.
+     * **`ALLOW_DEMO_RESET`**: Leave unset or `false` in production.
+4. Netlify builds using [production-portal/netlify.toml](production-portal/netlify.toml) (`npm run build` -> `dist`) and applies the security headers & CSP defined in [production-portal/public/_headers](production-portal/public/_headers) and `netlify.toml`.
 
 ---
 
@@ -240,7 +261,7 @@ CREATE INDEX IF NOT EXISTS idx_rosters_date ON public.rosters(date);
    ```bash
    flutter pub get
    ```
-4. Configure target API IP in [lib/config.dart](file:///d:/xampp/htdocs/HR%20App/mobile/lib/config.dart) if custom proxy addresses are used.
+4. Configure target API IP in [mobile/lib/config.dart](mobile/lib/config.dart) if custom proxy addresses are used.
 5. Launch your target device (Android Emulator, iOS Simulator, or Chrome) and run:
    ```bash
    flutter run
@@ -250,4 +271,4 @@ CREATE INDEX IF NOT EXISTS idx_rosters_date ON public.rosters(date);
    ```bash
    flutter build appbundle --release
    ```
-   For details on setting up keystore signing and resolving cross-drive Windows path errors during release compilation, check the [mobile README](file:///d:/xampp/htdocs/HR%20App/mobile/README.md).
+   For details on setting up keystore signing and resolving cross-drive Windows path errors during release compilation, check the [mobile README](mobile/README.md).

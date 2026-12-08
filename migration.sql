@@ -69,3 +69,16 @@ CREATE TABLE IF NOT EXISTS public.rosters (
 
 CREATE INDEX IF NOT EXISTS idx_rosters_company ON public.rosters(company_id);
 CREATE INDEX IF NOT EXISTS idx_rosters_date ON public.rosters(date);
+
+-- 6. Enforce Row-Level Security (RLS) on all public tables by default
+-- Apply supabase_rls_hardening.sql after this script to install the full least-privilege policy suite.
+ALTER TABLE public.employees ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.attendance ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.leaves ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.claims ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payslips ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.kpis ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rosters ENABLE ROW LEVEL SECURITY;

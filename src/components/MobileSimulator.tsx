@@ -12,6 +12,7 @@ import {
   Download
 } from 'lucide-react';
 import { Employee, Attendance, Leave, Claim, KPI } from '../types';
+import { escapeHtml } from '../utils/sanitize';
 
 interface MobileSimulatorProps {
   employees: Employee[];
@@ -65,11 +66,18 @@ export const MobileSimulator: React.FC<MobileSimulatorProps> = ({
   const downloadPdfPayslip = () => {
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
-    
+    printWindow.opener = null;
+
+    const safeName = escapeHtml(activeEmp?.name);
+    const safeId = escapeHtml(activeEmp?.id);
+    const safeEmpId = escapeHtml(activeEmpId);
+    const safeRole = escapeHtml(activeEmp?.role);
+    const safeDept = escapeHtml(activeEmp?.dept);
+
     printWindow.document.write(`
       <html>
         <head>
-          <title>Payslip - ${activeEmp?.name} - ${activeEmpId}</title>
+          <title>Payslip - ${safeName} - ${safeEmpId}</title>
           <style>
             body { font-family: 'Inter', system-ui, sans-serif; padding: 40px; color: #1e293b; background: #f8fafc; }
             .card { background: white; border: 1px solid #e2e8f0; border-radius: 16px; padding: 32px; max-width: 600px; margin: 0 auto; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); }
@@ -101,12 +109,12 @@ export const MobileSimulator: React.FC<MobileSimulatorProps> = ({
             </div>
             <div class="details">
               <div class="details-col">
-                <div><span class="label">Employee Code:</span> <span class="value">${activeEmp?.id}</span></div>
-                <div><span class="label">Full Name:</span> <span class="value">${activeEmp?.name}</span></div>
+                <div><span class="label">Employee Code:</span> <span class="value">${safeId}</span></div>
+                <div><span class="label">Full Name:</span> <span class="value">${safeName}</span></div>
               </div>
               <div class="details-col" style="text-align: right;">
-                <div><span class="label">Designation:</span> <span class="value">${activeEmp?.role}</span></div>
-                <div><span class="label">Department:</span> <span class="value">${activeEmp?.dept}</span></div>
+                <div><span class="label">Designation:</span> <span class="value">${safeRole}</span></div>
+                <div><span class="label">Department:</span> <span class="value">${safeDept}</span></div>
               </div>
             </div>
             <div class="divider"></div>
@@ -124,16 +132,14 @@ export const MobileSimulator: React.FC<MobileSimulatorProps> = ({
             </div>
             <div class="footer">This is a computer-generated payslip advice and requires no signature.</div>
           </div>
-          <script>
-            window.onload = function() {
-              window.print();
-              setTimeout(function() { window.close(); }, 500);
-            }
-          </script>
         </body>
       </html>
     `);
     printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+    }, 250);
   };
 
   // 1. Clock Updates

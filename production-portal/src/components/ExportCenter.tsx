@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { FolderDown, Calendar, FileSpreadsheet, Printer, Download, Sparkles } from 'lucide-react';
 import type { Employee, Attendance, Leave } from '../types';
+import { escapeHtml, sanitizeCsvCell } from '../utils/sanitize';
 
 interface ExportCenterProps {
   employees: Employee[];
@@ -90,31 +91,37 @@ export const ExportCenter: React.FC<ExportCenterProps> = ({
       });
     }
 
-    const csvContent = "data:text/csv;charset=utf-8,\uFEFF" 
-      + [headers.join(','), ...rows.map(row => row.map(cell => `"${cell.replace(/"/g, '""')}"`).join(','))].join('\n');
-      
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", filename);
+    const csvContent = '\uFEFF'
+      + [
+        headers.map(sanitizeCsvCell).join(','),
+        ...rows.map(row => row.map(sanitizeCsvCell).join(','))
+      ].join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', filename);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const generatePDF = () => {
     // Open a new printable tab window containing custom formatted HTML report
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
+    printWindow.opener = null;
 
     let contentHtml = '';
-    const nowStr = new Date().toLocaleString();
+    const nowStr = escapeHtml(new Date().toLocaleString());
 
     if (reportType === 'attendance') {
       const filtered = attendance.filter(a => a.date >= startDate && a.date <= endDate);
       contentHtml = `
         <h2>Attendance Timesheet Audit Log</h2>
-        <p><strong>Date Range:</strong> ${startDate} to ${endDate} | <strong>Generated on:</strong> ${nowStr}</p>
+        <p><strong>Date Range:</strong> ${escapeHtml(startDate)} to ${escapeHtml(endDate)} | <strong>Generated on:</strong> ${nowStr}</p>
         <table>
           <thead>
             <tr>
@@ -132,13 +139,13 @@ export const ExportCenter: React.FC<ExportCenterProps> = ({
               const emp = employees.find(e => e.id === a.emp_id);
               return `
                 <tr>
-                  <td>${a.emp_id}</td>
-                  <td>${emp ? emp.name : 'Unknown'}</td>
-                  <td>${a.date}</td>
-                  <td>${a.clock_in}</td>
-                  <td>${a.clock_out}</td>
-                  <td>${a.hours} hrs</td>
-                  <td>${a.location}</td>
+                  <td>${escapeHtml(a.emp_id)}</td>
+                  <td>${escapeHtml(emp ? emp.name : 'Unknown')}</td>
+                  <td>${escapeHtml(a.date)}</td>
+                  <td>${escapeHtml(a.clock_in)}</td>
+                  <td>${escapeHtml(a.clock_out)}</td>
+                  <td>${escapeHtml(a.hours)} hrs</td>
+                  <td>${escapeHtml(a.location)}</td>
                 </tr>
               `;
             }).join('')}
@@ -163,12 +170,12 @@ export const ExportCenter: React.FC<ExportCenterProps> = ({
           <tbody>
             ${employees.map(e => `
               <tr>
-                <td>${e.id}</td>
-                <td>${e.name}</td>
-                <td>${e.email}</td>
-                <td>${e.role}</td>
-                <td>${e.dept}</td>
-                <td>${e.epf_no}</td>
+                <td>${escapeHtml(e.id)}</td>
+                <td>${escapeHtml(e.name)}</td>
+                <td>${escapeHtml(e.email)}</td>
+                <td>${escapeHtml(e.role)}</td>
+                <td>${escapeHtml(e.dept)}</td>
+                <td>${escapeHtml(e.epf_no)}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -194,12 +201,12 @@ export const ExportCenter: React.FC<ExportCenterProps> = ({
               const emp = employees.find(e => e.id === l.emp_id);
               return `
                 <tr>
-                  <td>${l.id}</td>
-                  <td>${emp ? emp.name : 'Unknown'}</td>
-                  <td>${l.type}</td>
-                  <td>${l.start} to ${l.end}</td>
-                  <td>${l.reason}</td>
-                  <td><span style="color: ${l.status === 'Approved' ? '#10b981' : l.status === 'Pending' ? '#f59e0b' : '#ef4444'}; font-weight: bold;">${l.status}</span></td>
+                  <td>${escapeHtml(l.id)}</td>
+                  <td>${escapeHtml(emp ? emp.name : 'Unknown')}</td>
+                  <td>${escapeHtml(l.type)}</td>
+                  <td>${escapeHtml(l.start)} to ${escapeHtml(l.end)}</td>
+                  <td>${escapeHtml(l.reason)}</td>
+                  <td><span style="color: ${l.status === 'Approved' ? '#10b981' : l.status === 'Pending' ? '#f59e0b' : '#ef4444'}; font-weight: bold;">${escapeHtml(l.status)}</span></td>
                 </tr>
               `;
             }).join('')}
@@ -232,16 +239,14 @@ export const ExportCenter: React.FC<ExportCenterProps> = ({
             <span style="font-size: 12px; font-weight: bold; color: #0891b2;">AuraHR Compliance Exporter</span>
           </div>
           ${contentHtml}
-          <script>
-            window.onload = function() {
-              window.print();
-              setTimeout(function() { window.close(); }, 500);
-            };
-          </script>
         </body>
       </html>
     `);
     printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+    }, 250);
   };
 
   return (

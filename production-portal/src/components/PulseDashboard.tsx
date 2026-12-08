@@ -113,18 +113,30 @@ export const PulseDashboard: React.FC<PulseDashboardProps> = ({
             iconSize: [14, 14]
           });
 
+          const popupEl = document.createElement('div');
+          popupEl.style.cssText = 'color: #0f172a; font-family: sans-serif; font-size: 11px; padding: 2px; line-height: 1.4;';
+
+          const nameEl = document.createElement('strong');
+          nameEl.style.cssText = 'font-size: 12px; display: block; margin-bottom: 2px; color: #1e293b;';
+          nameEl.textContent = emp.name;
+
+          const roleEl = document.createElement('span');
+          roleEl.style.cssText = 'color: #64748b; display: block;';
+          roleEl.textContent = emp.role;
+
+          const timeEl = document.createElement('span');
+          timeEl.style.cssText = 'color: #6366f1; font-weight: bold; display: block; margin-top: 4px;';
+          timeEl.textContent = `Time: ${att.clock_in}`;
+
+          const statusEl = document.createElement('span');
+          statusEl.style.cssText = `color: ${isGeofenced ? '#10b981' : '#f59e0b'}; font-weight: bold; display: block; margin-top: 2px;`;
+          statusEl.textContent = `Status: ${isGeofenced ? 'Geofenced' : `Remote (${Math.round(dist)}m away)`}`;
+
+          popupEl.append(nameEl, roleEl, timeEl, statusEl);
+
           L.marker([lat, lng], { icon: employeeIcon })
             .addTo(map)
-            .bindPopup(`
-              <div style="color: #0f172a; font-family: sans-serif; font-size: 11px; padding: 2px; line-height: 1.4;">
-                <strong style="font-size: 12px; display: block; margin-bottom: 2px; color: #1e293b;">${emp.name}</strong>
-                <span style="color: #64748b; display: block;">${emp.role}</span>
-                <span style="color: #6366f1; font-weight: bold; display: block; margin-top: 4px;">Time: ${att.clock_in}</span>
-                <span style="color: ${isGeofenced ? '#10b981' : '#f59e0b'}; font-weight: bold; display: block; margin-top: 2px;">
-                  Status: ${isGeofenced ? 'Geofenced' : `Remote (${Math.round(dist)}m away)`}
-                </span>
-              </div>
-            `);
+            .bindPopup(popupEl);
         }
       });
 

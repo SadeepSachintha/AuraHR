@@ -109,7 +109,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <a 
               href="https://ss-labz.pages.dev/" 
               target="_blank" 
-              rel="noreferrer" 
+              rel="noopener noreferrer" 
               className="text-cyan-400 font-semibold hover:text-cyan-300 hover:underline"
             >
               SS Labz

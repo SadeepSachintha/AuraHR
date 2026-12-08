@@ -1,5 +1,6 @@
 import type { Employee, Attendance, Leave, Claim, KPI, Project, Task, AuditLog, Roster } from '../types';
 import * as mock from './mockData';
+import { supabase } from './supabase';
 
 // Storage key for localStorage fallback
 const LOCAL_STORAGE_KEY = 'aura_hr_prod_db';
@@ -144,20 +145,56 @@ function getApiUrl(endpoint: string): string {
   return `/api/${endpoint}`;
 }
 
+async function getAuthHeaders(companyId: string, withJson = false): Promise<Record<string, string> | null> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    return null;
+  }
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${session.access_token}`,
+    'X-Company-ID': companyId
+  };
+
+  if (withJson) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  return headers;
+}
+
 export const API_SERVICE = {
   isSaaSActive: false,
 
+  clearLocalDbCache: function (): void {
+    localStorage.removeItem(LOCAL_STORAGE_KEY);
+    localDb = {
+      employees: mock.INITIAL_EMPLOYEES,
+      attendance: mock.INITIAL_ATTENDANCE,
+      leaves: mock.INITIAL_LEAVES,
+      claims: mock.INITIAL_CLAIMS,
+      kpis: mock.INITIAL_KPIS,
+      projects: mock.INITIAL_PROJECTS,
+      tasks: mock.INITIAL_TASKS,
+      auditLogs: INITIAL_AUDIT_LOGS,
+      rosters: INITIAL_ROSTERS,
+    };
+  },
+
   init: async function (companyId: string): Promise<boolean> {
     try {
-      const res = await fetch(getApiUrl('employees'), {
-        headers: { 'X-Company-ID': companyId }
-      });
+      const headers = await getAuthHeaders(companyId);
+      if (!headers) {
+        this.isSaaSActive = false;
+        return false;
+      }
+      const res = await fetch(getApiUrl('employees'), { headers });
       if (res.ok) {
         this.isSaaSActive = true;
       } else {
         this.isSaaSActive = false;
       }
-    } catch (err) {
+    } catch {
       console.warn("Backend API not reachable. Using local sandbox fallback.");
       this.isSaaSActive = false;
     }
@@ -167,12 +204,13 @@ export const API_SERVICE = {
   getEmployees: async function (companyId: string): Promise<Employee[]> {
     if (this.isSaaSActive) {
       try {
-        const res = await fetch(getApiUrl('employees'), {
-          headers: { 'X-Company-ID': companyId }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          return data.map(mapEmployeeFromPg);
+        const headers = await getAuthHeaders(companyId);
+        if (headers) {
+          const res = await fetch(getApiUrl('employees'), { headers });
+          if (res.ok) {
+            const data = await res.json();
+            return data.map(mapEmployeeFromPg);
+          }
         }
       } catch (e) {
         console.error("Error fetching employees", e);
@@ -184,15 +222,15 @@ export const API_SERVICE = {
   saveEmployee: async function (emp: Employee, companyId: string): Promise<void> {
     if (this.isSaaSActive) {
       try {
-        await fetch(getApiUrl('employees'), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Company-ID': companyId
-          },
-          body: JSON.stringify(mapEmployeeToPg(emp))
-        });
-        return;
+        const headers = await getAuthHeaders(companyId, true);
+        if (headers) {
+          await fetch(getApiUrl('employees'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(mapEmployeeToPg(emp))
+          });
+          return;
+        }
       } catch (e) {
         console.error("Error saving employee to API", e);
       }
@@ -209,12 +247,13 @@ export const API_SERVICE = {
   getAttendance: async function (companyId: string): Promise<Attendance[]> {
     if (this.isSaaSActive) {
       try {
-        const res = await fetch(getApiUrl('attendance'), {
-          headers: { 'X-Company-ID': companyId }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          return data.map(mapAttendanceFromPg);
+        const headers = await getAuthHeaders(companyId);
+        if (headers) {
+          const res = await fetch(getApiUrl('attendance'), { headers });
+          if (res.ok) {
+            const data = await res.json();
+            return data.map(mapAttendanceFromPg);
+          }
         }
       } catch (e) {
         console.error("Error fetching attendance", e);
@@ -226,19 +265,19 @@ export const API_SERVICE = {
   saveAttendance: async function (att: Attendance, companyId: string): Promise<{ success: boolean; error?: string }> {
     if (this.isSaaSActive) {
       try {
-        const res = await fetch(getApiUrl('attendance'), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Company-ID': companyId
-          },
-          body: JSON.stringify(mapAttendanceToPg(att))
-        });
-        const result = await res.json();
-        if (res.ok) {
-          return { success: true };
-        } else {
-          return { success: false, error: result.error || 'Server error saving attendance.' };
+        const headers = await getAuthHeaders(companyId, true);
+        if (headers) {
+          const res = await fetch(getApiUrl('attendance'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(mapAttendanceToPg(att))
+          });
+          const result = await res.json();
+          if (res.ok) {
+            return { success: true };
+          } else {
+            return { success: false, error: result.error || 'Server error saving attendance.' };
+          }
         }
       } catch (e: any) {
         console.error("Error saving attendance to API", e);
@@ -266,22 +305,23 @@ export const API_SERVICE = {
   getLeaves: async function (companyId: string): Promise<Leave[]> {
     if (this.isSaaSActive) {
       try {
-        const res = await fetch(getApiUrl('leaves'), {
-          headers: { 'X-Company-ID': companyId }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          return data.map((pg: any) => ({
-            id: pg.id,
-            emp_id: pg.emp_id,
-            type: pg.type,
-            start: pg.start,
-            end: pg.end,
-            reason: pg.reason,
-            status: pg.status,
-            applied_on: pg.applied_on,
-            decider: pg.decider
-          }));
+        const headers = await getAuthHeaders(companyId);
+        if (headers) {
+          const res = await fetch(getApiUrl('leaves'), { headers });
+          if (res.ok) {
+            const data = await res.json();
+            return data.map((pg: any) => ({
+              id: pg.id,
+              emp_id: pg.emp_id,
+              type: pg.type,
+              start: pg.start,
+              end: pg.end,
+              reason: pg.reason,
+              status: pg.status,
+              applied_on: pg.applied_on,
+              decider: pg.decider
+            }));
+          }
         }
       } catch (e) {
         console.error("Error fetching leaves", e);
@@ -293,26 +333,26 @@ export const API_SERVICE = {
   saveLeave: async function (l: Leave, companyId: string): Promise<void> {
     if (this.isSaaSActive) {
       try {
-        const mapped = {
-          id: l.id,
-          emp_id: l.emp_id,
-          type: l.type,
-          start: l.start,
-          end: l.end,
-          reason: l.reason,
-          status: l.status,
-          applied_on: l.applied_on,
-          decider: l.decider
-        };
-        await fetch(getApiUrl('leaves'), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Company-ID': companyId
-          },
-          body: JSON.stringify(mapped)
-        });
-        return;
+        const headers = await getAuthHeaders(companyId, true);
+        if (headers) {
+          const mapped = {
+            id: l.id,
+            emp_id: l.emp_id,
+            type: l.type,
+            start: l.start,
+            end: l.end,
+            reason: l.reason,
+            status: l.status,
+            applied_on: l.applied_on,
+            decider: l.decider
+          };
+          await fetch(getApiUrl('leaves'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(mapped)
+          });
+          return;
+        }
       } catch (e) {
         console.error("Error saving leave to API", e);
       }
@@ -329,21 +369,22 @@ export const API_SERVICE = {
   getClaims: async function (companyId: string): Promise<Claim[]> {
     if (this.isSaaSActive) {
       try {
-        const res = await fetch(getApiUrl('claims'), {
-          headers: { 'X-Company-ID': companyId }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          return data.map((pg: any) => ({
-            id: pg.id,
-            emp_id: pg.emp_id,
-            category: pg.category,
-            amount: parseFloat(pg.amount),
-            description: pg.description,
-            receipt: pg.receipt,
-            status: pg.status,
-            decider: pg.decider
-          }));
+        const headers = await getAuthHeaders(companyId);
+        if (headers) {
+          const res = await fetch(getApiUrl('claims'), { headers });
+          if (res.ok) {
+            const data = await res.json();
+            return data.map((pg: any) => ({
+              id: pg.id,
+              emp_id: pg.emp_id,
+              category: pg.category,
+              amount: parseFloat(pg.amount),
+              description: pg.description,
+              receipt: pg.receipt,
+              status: pg.status,
+              decider: pg.decider
+            }));
+          }
         }
       } catch (e) {
         console.error("Error fetching claims", e);
@@ -355,25 +396,25 @@ export const API_SERVICE = {
   saveClaim: async function (c: Claim, companyId: string): Promise<void> {
     if (this.isSaaSActive) {
       try {
-        const mapped = {
-          id: c.id,
-          emp_id: c.emp_id,
-          category: c.category,
-          amount: c.amount,
-          description: c.description,
-          receipt: c.receipt,
-          status: c.status,
-          decider: c.decider
-        };
-        await fetch(getApiUrl('claims'), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Company-ID': companyId
-          },
-          body: JSON.stringify(mapped)
-        });
-        return;
+        const headers = await getAuthHeaders(companyId, true);
+        if (headers) {
+          const mapped = {
+            id: c.id,
+            emp_id: c.emp_id,
+            category: c.category,
+            amount: c.amount,
+            description: c.description,
+            receipt: c.receipt,
+            status: c.status,
+            decider: c.decider
+          };
+          await fetch(getApiUrl('claims'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(mapped)
+          });
+          return;
+        }
       } catch (e) {
         console.error("Error saving claim to API", e);
       }
@@ -390,18 +431,19 @@ export const API_SERVICE = {
   getKPIs: async function (companyId: string): Promise<KPI[]> {
     if (this.isSaaSActive) {
       try {
-        const res = await fetch(getApiUrl('kpis'), {
-          headers: { 'X-Company-ID': companyId }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          return data.map((pg: any) => ({
-            emp_id: pg.emp_id,
-            title: pg.title,
-            completion: parseInt(pg.completion),
-            score: parseFloat(pg.score),
-            feedback: pg.feedback
-          }));
+        const headers = await getAuthHeaders(companyId);
+        if (headers) {
+          const res = await fetch(getApiUrl('kpis'), { headers });
+          if (res.ok) {
+            const data = await res.json();
+            return data.map((pg: any) => ({
+              emp_id: pg.emp_id,
+              title: pg.title,
+              completion: parseInt(pg.completion),
+              score: parseFloat(pg.score),
+              feedback: pg.feedback
+            }));
+          }
         }
       } catch (e) {
         console.error("Error fetching KPIs", e);
@@ -413,22 +455,22 @@ export const API_SERVICE = {
   saveKPI: async function (k: KPI, companyId: string): Promise<void> {
     if (this.isSaaSActive) {
       try {
-        const mapped = {
-          emp_id: k.emp_id,
-          title: k.title,
-          completion: k.completion,
-          score: k.score,
-          feedback: k.feedback
-        };
-        await fetch(getApiUrl('kpis'), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Company-ID': companyId
-          },
-          body: JSON.stringify(mapped)
-        });
-        return;
+        const headers = await getAuthHeaders(companyId, true);
+        if (headers) {
+          const mapped = {
+            emp_id: k.emp_id,
+            title: k.title,
+            completion: k.completion,
+            score: k.score,
+            feedback: k.feedback
+          };
+          await fetch(getApiUrl('kpis'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(mapped)
+          });
+          return;
+        }
       } catch (e) {
         console.error("Error saving KPI to API", e);
       }
@@ -445,11 +487,12 @@ export const API_SERVICE = {
   getProjects: async function (companyId: string): Promise<Project[]> {
     if (this.isSaaSActive) {
       try {
-        const res = await fetch(getApiUrl('projects'), {
-          headers: { 'X-Company-ID': companyId }
-        });
-        if (res.ok) {
-          return await res.json();
+        const headers = await getAuthHeaders(companyId);
+        if (headers) {
+          const res = await fetch(getApiUrl('projects'), { headers });
+          if (res.ok) {
+            return await res.json();
+          }
         }
       } catch (e) {
         console.error("Error fetching projects", e);
@@ -461,15 +504,15 @@ export const API_SERVICE = {
   saveProject: async function (proj: Project, companyId: string): Promise<void> {
     if (this.isSaaSActive) {
       try {
-        await fetch(getApiUrl('projects'), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Company-ID': companyId
-          },
-          body: JSON.stringify(proj)
-        });
-        return;
+        const headers = await getAuthHeaders(companyId, true);
+        if (headers) {
+          await fetch(getApiUrl('projects'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(proj)
+          });
+          return;
+        }
       } catch (e) {
         console.error("Error saving project to API", e);
       }
@@ -486,11 +529,12 @@ export const API_SERVICE = {
   getTasks: async function (companyId: string): Promise<Task[]> {
     if (this.isSaaSActive) {
       try {
-        const res = await fetch(getApiUrl('tasks'), {
-          headers: { 'X-Company-ID': companyId }
-        });
-        if (res.ok) {
-          return await res.json();
+        const headers = await getAuthHeaders(companyId);
+        if (headers) {
+          const res = await fetch(getApiUrl('tasks'), { headers });
+          if (res.ok) {
+            return await res.json();
+          }
         }
       } catch (e) {
         console.error("Error fetching tasks", e);
@@ -502,15 +546,15 @@ export const API_SERVICE = {
   saveTask: async function (t: Task, companyId: string): Promise<void> {
     if (this.isSaaSActive) {
       try {
-        await fetch(getApiUrl('tasks'), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Company-ID': companyId
-          },
-          body: JSON.stringify(t)
-        });
-        return;
+        const headers = await getAuthHeaders(companyId, true);
+        if (headers) {
+          await fetch(getApiUrl('tasks'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(t)
+          });
+          return;
+        }
       } catch (e) {
         console.error("Error saving task to API", e);
       }
@@ -527,10 +571,13 @@ export const API_SERVICE = {
   resetData: async function (companyId: string): Promise<void> {
     if (this.isSaaSActive) {
       try {
-        await fetch(getApiUrl('reset'), {
-          method: 'POST',
-          headers: { 'X-Company-ID': companyId }
-        });
+        const headers = await getAuthHeaders(companyId);
+        if (headers) {
+          await fetch(getApiUrl('reset'), {
+            method: 'POST',
+            headers
+          });
+        }
       } catch (e) {
         console.error("Error resetting Cloud DB", e);
       }
@@ -552,11 +599,12 @@ export const API_SERVICE = {
   getAuditLogs: async function (companyId: string): Promise<AuditLog[]> {
     if (this.isSaaSActive) {
       try {
-        const res = await fetch(getApiUrl('audit_logs?order=timestamp.desc'), {
-          headers: { 'X-Company-ID': companyId }
-        });
-        if (res.ok) {
-          return await res.json();
+        const headers = await getAuthHeaders(companyId);
+        if (headers) {
+          const res = await fetch(getApiUrl('audit_logs?order=timestamp.desc'), { headers });
+          if (res.ok) {
+            return await res.json();
+          }
         }
       } catch (e) {
         console.error("Error fetching audit logs", e);
@@ -568,15 +616,15 @@ export const API_SERVICE = {
   saveAuditLog: async function (log: AuditLog, companyId: string): Promise<void> {
     if (this.isSaaSActive) {
       try {
-        await fetch(getApiUrl('audit_logs'), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Company-ID': companyId
-          },
-          body: JSON.stringify(log)
-        });
-        return;
+        const headers = await getAuthHeaders(companyId, true);
+        if (headers) {
+          await fetch(getApiUrl('audit_logs'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(log)
+          });
+          return;
+        }
       } catch (e) {
         console.error("Error saving audit log to API", e);
       }
@@ -590,11 +638,12 @@ export const API_SERVICE = {
   getRosters: async function (companyId: string): Promise<Roster[]> {
     if (this.isSaaSActive) {
       try {
-        const res = await fetch(getApiUrl('rosters'), {
-          headers: { 'X-Company-ID': companyId }
-        });
-        if (res.ok) {
-          return await res.json();
+        const headers = await getAuthHeaders(companyId);
+        if (headers) {
+          const res = await fetch(getApiUrl('rosters'), { headers });
+          if (res.ok) {
+            return await res.json();
+          }
         }
       } catch (e) {
         console.error("Error fetching rosters", e);
@@ -606,15 +655,15 @@ export const API_SERVICE = {
   saveRoster: async function (roster: Roster, companyId: string): Promise<void> {
     if (this.isSaaSActive) {
       try {
-        await fetch(getApiUrl('rosters'), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Company-ID': companyId
-          },
-          body: JSON.stringify(roster)
-        });
-        return;
+        const headers = await getAuthHeaders(companyId, true);
+        if (headers) {
+          await fetch(getApiUrl('rosters'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(roster)
+          });
+          return;
+        }
       } catch (e) {
         console.error("Error saving roster to API", e);
       }

@@ -12,6 +12,7 @@ import { OrgChart } from './components/OrgChart';
 import { LoginPage } from './components/LoginPage';
 import { supabase } from './services/supabase';
 import { API_SERVICE } from './services/api';
+import type { User } from '@supabase/supabase-js';
 import type { Employee, Attendance, Leave, Claim, Project, Task, AuditLog, Roster } from './types';
 import { Info, CheckCircle2, AlertCircle } from 'lucide-react';
 
@@ -23,7 +24,7 @@ interface ToastState {
 
 const App: React.FC = () => {
   const [userEmail, setUserEmail] = useState<string | null>(null);
-  const [adminRole, setAdminRole] = useState<'Super Admin' | 'Department Manager' | 'HR Specialist'>('Super Admin');
+  const [adminRole, setAdminRole] = useState<'Super Admin' | 'Department Manager' | 'HR Specialist'>('HR Specialist');
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [companyId, setCompanyId] = useState<string>('company_aura');
   const [isSaaSActive, setIsSaaSActive] = useState<boolean>(false);
@@ -93,32 +94,40 @@ const App: React.FC = () => {
     setRosters(rosterList);
   };
 
-  const determineTenant = (email: string) => {
-    if (email.includes('manager@')) {
-      setAdminRole('Department Manager');
-      setCompanyId('company_techcorp');
-    } else if (email.includes('specialist@')) {
-      setAdminRole('HR Specialist');
-      setCompanyId('company_retailhub');
-    } else {
+  const resolveUserContext = (user?: User) => {
+    const appMeta = (user?.app_metadata || {}) as { role?: string; company_id?: string; dept?: string };
+    const rawRole = String(appMeta.role || '').toLowerCase().trim();
+
+    if (rawRole === 'super_admin' || rawRole === 'super admin') {
       setAdminRole('Super Admin');
-      if (email.includes('@techcorp.')) {
-        setCompanyId('company_techcorp');
-      } else if (email.includes('@retailhub.')) {
-        setCompanyId('company_retailhub');
-      } else {
-        setCompanyId('company_aura');
-      }
+    } else if (rawRole === 'department_manager' || rawRole === 'department manager') {
+      setAdminRole('Department Manager');
+    } else {
+      // Least-privilege default when role claim is absent
+      setAdminRole('HR Specialist');
     }
+
+    if (typeof appMeta.company_id === 'string' && appMeta.company_id.trim()) {
+      setCompanyId(appMeta.company_id.trim());
+    } else {
+      setCompanyId('company_aura');
+    }
+
+    return {
+      scopeId:
+        typeof appMeta.company_id === 'string' && appMeta.company_id.trim()
+          ? appMeta.company_id.trim()
+          : 'company_aura',
+    };
   };
 
   const logAdminAction = async (actionType: string, details: string) => {
     const newLog: AuditLog = {
       timestamp: new Date().toISOString(),
-      operator: userEmail || 'admin@aurahr.io',
+      operator: userEmail || 'authenticated-user',
       action_type: actionType,
       details: details,
-      ip_address: '112.134.4.15'
+      ip_address: 'server-captured'
     };
     await API_SERVICE.saveAuditLog(newLog, companyId);
     const updated = await API_SERVICE.getAuditLogs(companyId);
@@ -128,31 +137,29 @@ const App: React.FC = () => {
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) {
-        const email = session.user.email || 'admin@aurahr.io';
+        const email = session.user.email || 'authenticated-user';
         setUserEmail(email);
-        determineTenant(email);
+        const { scopeId } = resolveUserContext(session.user);
         
-        // Log sign-in once
         const startupLog: AuditLog = {
           timestamp: new Date().toISOString(),
           operator: email,
           action_type: 'Security',
           details: `Session authenticated successfully for admin: ${email}`,
-          ip_address: '112.134.4.15'
+          ip_address: 'server-captured'
         };
-        const scopeId = email.includes('manager@') ? 'company_techcorp' : email.includes('specialist@') ? 'company_retailhub' : 'company_aura';
         API_SERVICE.saveAuditLog(startupLog, scopeId);
       }
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
-        const email = session.user.email || 'admin@aurahr.io';
+        const email = session.user.email || 'authenticated-user';
         setUserEmail(email);
-        determineTenant(email);
+        resolveUserContext(session.user);
       } else {
         setUserEmail(null);
-        setAdminRole('Super Admin');
+        setAdminRole('HR Specialist');
         setCompanyId('company_aura');
       }
     });
@@ -164,12 +171,22 @@ const App: React.FC = () => {
     if (userEmail) {
       loadData();
     }
-  }, [companyId, userEmail]);
+  }, [companyId, userEmail, adminRole]);
 
   // 2. Interactive Handlers
   const handleSignOut = async () => {
     await supabase.auth.signOut();
+    API_SERVICE.clearLocalDbCache();
+    setEmployees([]);
+    setAttendance([]);
+    setLeaves([]);
+    setClaims([]);
+    setProjects([]);
+    setTasks([]);
+    setAuditLogs([]);
+    setRosters([]);
     setUserEmail(null);
+    setAdminRole('HR Specialist');
     triggerToast("Signed out of administrative console.", 'info');
   };
   const handleApproveLeave = async (leaveId: string) => {
@@ -361,7 +378,14 @@ const App: React.FC = () => {
   };
 
   if (!userEmail) {
-    return <LoginPage onLoginSuccess={(email) => setUserEmail(email)} />;
+    return (
+      <LoginPage
+        onLoginSuccess={(email, user) => {
+          resolveUserContext(user);
+          setUserEmail(email);
+        }}
+      />
+    );
   }
 
   return (
